@@ -24,10 +24,69 @@ A BlaBlaCar-style Android app where **drivers share their route** and **senders 
 | Architecture | MVVM + Repository |
 | DI | Hilt |
 | Backend | Supabase (Auth + Postgres + Realtime + Storage) |
+| Push | Firebase Cloud Messaging (Phase 2) |
 | HTTP client | Ktor Android |
 | Serialization | kotlinx.serialization |
 | Images | Coil |
 | Navigation | Navigation Compose |
+
+---
+
+## Phase 1 Setup (Supabase)
+
+1. Create a Supabase project at [supabase.com](https://supabase.com)
+2. Run `supabase/schema.sql` in the SQL Editor
+3. Copy **Project URL** and **anon key** from *Settings → API*
+4. `cp local.properties.example local.properties` and fill them in
+
+---
+
+## Phase 2 Setup (Chat + Push Notifications)
+
+### Step 1 — Supabase migration
+Run `supabase/migrations/002_fcm_tokens.sql` in the SQL Editor to add the `fcm_token` column.
+
+### Step 2 — Firebase project
+1. Go to [console.firebase.google.com](https://console.firebase.google.com) → New project
+2. Add an Android app with package name **`com.parcelpool`**
+3. Download **`google-services.json`** → place it in `app/google-services.json`
+4. Enable **Cloud Messaging** in Firebase Console → Project Settings → Cloud Messaging
+
+### Step 3 — Uncomment the google-services plugin
+In **`build.gradle.kts`** (root):
+```kotlin
+alias(libs.plugins.google.services) apply false   // ← already there, remove the comment
+```
+In **`app/build.gradle.kts`**:
+```kotlin
+alias(libs.plugins.google.services)               // ← already there, remove the comment
+```
+
+### Step 4 — Deploy the Edge Function
+```bash
+supabase login
+supabase link --project-ref YOUR_PROJECT_REF
+supabase functions deploy notify --project-ref YOUR_PROJECT_REF
+```
+
+Set secrets (Dashboard → Edge Functions → notify → Secrets):
+```
+FIREBASE_PROJECT_ID    = your-firebase-project-id
+FIREBASE_SERVICE_KEY   = <base64-encode your Firebase service account JSON>
+```
+
+Encode the service account key:
+```bash
+base64 -i path/to/serviceAccountKey.json | tr -d '\n'
+```
+
+### Step 5 — Create Database Webhooks
+In Supabase Dashboard → **Database → Webhooks → Create new webhook**:
+
+| Webhook | Table | Events | URL | Header |
+|---------|-------|--------|-----|--------|
+| New message | `messages` | INSERT | `https://<ref>.supabase.co/functions/v1/notify` | `Authorization: Bearer <service_role_key>` |
+| Booking update | `bookings` | UPDATE | `https://<ref>.supabase.co/functions/v1/notify` | `Authorization: Bearer <service_role_key>` |
 
 ---
 
@@ -36,115 +95,74 @@ A BlaBlaCar-style Android app where **drivers share their route** and **senders 
 ```
 app/src/main/java/com/parcelpool/
 ├── data/
-│   ├── model/          # Data classes (User, Trip, Booking, Message)
-│   ├── remote/         # Supabase DI module
-│   └── repository/     # Auth, Trip, Booking repositories
-├── di/                 # Hilt AppModule
+│   ├── model/              User, Trip, Booking, Message
+│   ├── remote/             SupabaseModule (Hilt)
+│   └── repository/         Auth, Trip, Booking, Message
+├── di/                     AppModule
+├── service/
+│   └── FcmService.kt       ← Phase 2: FCM token + notification handler
 ├── ui/
-│   ├── auth/           # Login + Register screens + AuthViewModel
-│   ├── booking/        # BookPackage + BookingDetail + BookingViewModel
-│   ├── home/           # HomeScreen + HomeViewModel
-│   ├── navigation/     # NavGraph + Screen sealed class
-│   ├── profile/        # ProfileScreen + ProfileViewModel
-│   ├── theme/          # Material 3 colors, type, theme
-│   └── trip/           # PostTrip + TripList + TripDetail + TripViewModel
-└── util/               # Extension functions
+│   ├── auth/               Login, Register
+│   ├── booking/            BookPackage, BookingDetail (with Chat button)
+│   ├── chat/               ChatScreen + ChatViewModel  ← Phase 2
+│   ├── home/               HomeScreen
+│   ├── navigation/         NavGraph (Chat route added)
+│   ├── profile/            ProfileScreen
+│   ├── theme/              Material 3 colors, type
+│   └── trip/               PostTrip, TripList, TripDetail
+└── util/                   Extensions
+supabase/
+├── schema.sql              Phase 1 full schema + RLS
+├── migrations/
+│   └── 002_fcm_tokens.sql  ← Phase 2: add fcm_token column
+└── functions/
+    └── notify/
+        └── index.ts        ← Phase 2: Edge Function (Deno)
 ```
-
----
-
-## Setup
-
-### 1. Create a Supabase project
-1. Go to [supabase.com](https://supabase.com) → New project
-2. Open **SQL Editor** → paste and run `supabase/schema.sql`
-3. Copy your **Project URL** and **anon/public key** from *Settings → API*
-
-### 2. Configure secrets
-```bash
-cp local.properties.example local.properties
-```
-Then edit `local.properties`:
-```
-SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-SUPABASE_ANON_KEY=your-anon-public-key-here
-```
-
-> `local.properties` is git-ignored — never commit secrets.
-
-### 3. Open in Android Studio
-- File → Open → select the `ParcelPool/` folder
-- Wait for Gradle sync
-- Run on an emulator or device (API 26+)
 
 ---
 
 ## Feature Roadmap
 
-### ✅ Phase 1 — MVP (built)
+### ✅ Phase 1 — MVP
 - Email/password auth with role selection (Driver / Sender / Both)
-- Driver: post a trip with route, date, capacity, pricing
-- Sender: browse active trips with search, view trip detail
-- Sender: book a package slot (pickup addr, drop-off addr, weight, fragile flag)
-- Driver: view incoming booking requests, accept / reject
-- Driver: mark as Picked Up → Delivered
+- Driver: post trip with route, date, capacity, price
+- Sender: browse + search trips, view detail
+- Sender: book a package slot with pickup/drop-off addresses
+- Driver: accept / reject / pickup / deliver booking flow
 - Sender: cancel a pending booking
-- Profile screen with editable name + phone
+- Profile with editable name + phone
 
-### 🔜 Phase 2 — In-app chat
-- Real-time message thread per booking (Supabase Realtime)
-- Push notifications via Firebase Cloud Messaging (FCM)
-- `messages` table schema already included in `schema.sql`
+### ✅ Phase 2 — Chat + Push Notifications
+- **Real-time in-app chat** per booking using Supabase Realtime (Postgres CDC)
+- Optimistic message send with rollback on failure
+- Auto-scroll on new message, iMessage-style bubble UI
+- Chat accessible from booking detail (chat icon in top bar + inline button)
+- **Firebase Cloud Messaging** for background notifications
+- New message notification with sender name + content preview
+- Booking status change notifications (accepted, rejected, picked up, delivered)
+- FCM token persisted to Supabase on every app start
 
 ### 🔜 Phase 3 — Live tracking
-- Driver shares live GPS location while trip is `in_progress`
-- Sender sees driver on Google Maps in real-time
-- Requires `ACCESS_FINE_LOCATION` permission + Maps SDK
+- Driver shares GPS location during `in_progress` trips
+- Sender watches driver on Google Maps in real-time via Realtime
+- `ACCESS_FINE_LOCATION` permission + Maps Compose SDK
 
 ### 🔜 Phase 4 — Ratings & reviews
-- After delivery, both parties rate each other (1–5 stars)
-- Driver/sender rating shown on profiles and trip cards
+- Post-delivery rating dialog for both parties
+- Star rating stored in `ratings` table; profiles.rating updated via trigger
 
 ### 🔜 Phase 5 — Payments
-- Stripe integration for in-app payments
-- Escrow model: sender pays at booking, released to driver on delivery
-
----
-
-## Database schema overview
-
-```
-auth.users (Supabase managed)
-    │
-    └── profiles      (id, name, email, phone, role, rating)
-          │
-          └── trips   (driver_id → profiles, route, departure_time, slots, price)
-                │
-                └── bookings  (trip_id, sender_id → profiles, addresses, status)
-                      │
-                      └── messages  (booking_id, sender_id, content)   [Phase 2]
-```
-
-All tables have **Row Level Security** — users can only access data they're involved in.
+- Stripe Android SDK integration
+- Escrow: sender pays at booking, released to driver on delivery
+- Supabase Edge Function handles Stripe webhook events
 
 ---
 
 ## Key design decisions
 
-**Why Supabase?** Postgres gives you real joins, RLS, and triggers out of the box — ideal for a relational domain like this (trips → bookings → messages).
+**Supabase Realtime over polling** — Postgres CDC means the chat screen receives new messages the instant they're inserted, with no polling overhead. The channel is scoped to a single `booking_id` filter so only relevant events fire.
 
-**Why Hilt?** Industry-standard DI for Android; keeps ViewModels clean and testable.
+**Optimistic updates** — The message appears in the chat immediately when the user taps Send. If the network call fails, the optimistic message is removed and the input is restored. This makes the chat feel instant on good connections.
 
-**Why MVVM?** Lifecycle-aware state via `StateFlow`; composables just observe state and fire events.
-
-**Drivers decide the route** — unlike traditional delivery apps, senders pick *from available trips* rather than specifying an exact route. The driver's origin/destination defines the corridor; senders specify their pickup/drop-off within it.
-
----
-
-## Contributing / extending
-
-1. Add a new feature screen in `ui/<feature>/`
-2. Create a corresponding ViewModel (`@HiltViewModel`) and Repository
-3. Register the repository in `di/AppModule.kt`
-4. Add the route in `ui/navigation/NavGraph.kt`
-5. If the feature needs new DB tables, add them to `supabase/schema.sql` and re-run
+**FCM via Edge Function** — Keeping the server-side FCM call in a Deno function (rather than a Postgres trigger + `pg_net`) makes it easy to add retry logic, logging, and additional notification types without a migration.

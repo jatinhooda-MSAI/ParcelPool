@@ -16,12 +16,17 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.parcelpool.data.model.BookingStatus
 import com.parcelpool.ui.home.StatusChip
 
+/**
+ * @param onOpenChat  Called with (bookingId, otherPartyName, otherPartyRole)
+ *                    to open the chat screen. Phase 2 addition.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookingDetailScreen(
     bookingId: String,
     currentUserId: String,
     onBack: () -> Unit,
+    onOpenChat: (bookingId: String, otherName: String, otherRole: String) -> Unit = { _, _, _ -> },
     viewModel: BookingViewModel = hiltViewModel()
 ) {
     val state by viewModel.detailState.collectAsState()
@@ -34,6 +39,29 @@ fun BookingDetailScreen(
                 title = { Text("Booking details") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
+                },
+                // Phase 2 — Chat action in top bar (shown when booking is accepted or beyond)
+                actions = {
+                    val booking = state.booking
+                    val canChat = booking != null &&
+                        booking.status != BookingStatus.PENDING &&
+                        booking.status != BookingStatus.REJECTED &&
+                        booking.status != BookingStatus.CANCELLED
+
+                    if (canChat && booking != null) {
+                        val driverIsCurrentUser = booking.senderId != currentUserId
+                        val otherName = if (driverIsCurrentUser)
+                            booking.sender?.name ?: "Sender"
+                        else
+                            booking.trip?.driver?.name ?: "Driver"
+                        val otherRole = if (driverIsCurrentUser) "Sender" else "Driver"
+
+                        IconButton(
+                            onClick = { onOpenChat(bookingId, otherName, otherRole) }
+                        ) {
+                            Icon(Icons.Default.Chat, contentDescription = "Open chat")
+                        }
+                    }
                 }
             )
         }
@@ -46,16 +74,18 @@ fun BookingDetailScreen(
                 Text(state.error!!, color = MaterialTheme.colorScheme.error)
             }
             state.booking != null -> {
-                val booking = state.booking!!
-                val trip    = booking.trip
-                val isDriver = trip?.let {
-                    // The driver_id is in the nested trip object
-                    booking.trip?.driver != null // simplified check; actual check uses driverId from Trip
-                } ?: false
+                val booking  = state.booking!!
+                val trip     = booking.trip
 
-                // More reliable: compare currentUserId vs. the trip's driver
-                // For now we expose the driverId from the booking's trip
+                // Determine roles: sender vs driver
                 val driverIsCurrentUser = booking.senderId != currentUserId
+
+                // Resolve the other party's name and role for the chat button
+                val otherName = if (driverIsCurrentUser)
+                    booking.sender?.name ?: "Sender"
+                else
+                    trip?.driver?.name ?: "Driver"
+                val otherRole = if (driverIsCurrentUser) "Sender" else "Driver"
 
                 Column(
                     modifier = Modifier
@@ -65,10 +95,11 @@ fun BookingDetailScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Status banner
+                    // ── Status banner ─────────────────────────────────────────
                     Surface(
-                        color    = androidx.compose.ui.graphics.Color(booking.status.color.toInt()).copy(alpha = 0.15f),
-                        shape    = RoundedCornerShape(12.dp),
+                        color = androidx.compose.ui.graphics.Color(booking.status.color.toInt())
+                            .copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -84,7 +115,21 @@ fun BookingDetailScreen(
                         }
                     }
 
-                    // Trip info
+                    // ── Phase 2 — Chat banner (accepted or beyond) ────────────
+                    if (booking.status == BookingStatus.ACCEPTED ||
+                        booking.status == BookingStatus.PICKED_UP
+                    ) {
+                        OutlinedButton(
+                            onClick  = { onOpenChat(bookingId, otherName, otherRole) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Chat, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Chat with $otherName")
+                        }
+                    }
+
+                    // ── Trip info ─────────────────────────────────────────────
                     trip?.let { t ->
                         InfoCard("Trip") {
                             DetailRow("Route", "${t.originName} → ${t.destinationName}")
@@ -93,7 +138,7 @@ fun BookingDetailScreen(
                         }
                     }
 
-                    // Package info
+                    // ── Package info ──────────────────────────────────────────
                     InfoCard("Package") {
                         DetailRow("Description", booking.packageDescription)
                         booking.packageWeightKg?.let { DetailRow("Weight", "${it} kg") }
@@ -101,20 +146,20 @@ fun BookingDetailScreen(
                         booking.specialInstructions?.let { DetailRow("Instructions", it) }
                     }
 
-                    // Addresses
+                    // ── Addresses ─────────────────────────────────────────────
                     InfoCard("Pickup & Drop-off") {
-                        DetailRow("↑ Pickup", booking.pickupAddress)
+                        DetailRow("↑ Pickup",   booking.pickupAddress)
                         DetailRow("↓ Drop-off", booking.dropoffAddress)
                     }
 
-                    // Pricing
+                    // ── Pricing ───────────────────────────────────────────────
                     booking.totalPrice?.let { price ->
                         InfoCard("Pricing") {
                             DetailRow("Total", "$${"%.2f".format(price)}", highlight = true)
                         }
                     }
 
-                    // Action buttons
+                    // ── Error from actions ────────────────────────────────────
                     if (state.actionState is ActionState.Error) {
                         Text(
                             (state.actionState as ActionState.Error).message,
@@ -125,7 +170,7 @@ fun BookingDetailScreen(
 
                     val isActing = state.actionState is ActionState.Loading
 
-                    // Driver actions: accept/reject pending requests
+                    // ── Driver: accept / reject ───────────────────────────────
                     if (driverIsCurrentUser && booking.status == BookingStatus.PENDING) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -147,35 +192,35 @@ fun BookingDetailScreen(
                                 enabled  = !isActing,
                                 modifier = Modifier.weight(1f).height(48.dp)
                             ) {
-                                if (isActing) CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                                if (isActing) CircularProgressIndicator(
+                                    Modifier.size(18.dp),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
                                 else { Icon(Icons.Default.Check, null); Spacer(Modifier.width(4.dp)); Text("Accept") }
                             }
                         }
                     }
 
-                    // Driver: mark picked up
+                    // ── Driver: mark picked up ────────────────────────────────
                     if (driverIsCurrentUser && booking.status == BookingStatus.ACCEPTED) {
                         Button(
                             onClick  = { viewModel.markPickedUp(bookingId) },
                             enabled  = !isActing,
                             modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Text("Mark as Picked Up")
-                        }
+                        ) { Text("Mark as Picked Up 📦") }
                     }
 
-                    // Driver: mark delivered
+                    // ── Driver: mark delivered ────────────────────────────────
                     if (driverIsCurrentUser && booking.status == BookingStatus.PICKED_UP) {
                         Button(
                             onClick  = { viewModel.markDelivered(bookingId) },
                             enabled  = !isActing,
                             modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) {
-                            Text("Mark as Delivered ✅")
-                        }
+                        ) { Text("Mark as Delivered ✅") }
                     }
 
-                    // Sender: cancel pending
+                    // ── Sender: cancel pending ────────────────────────────────
                     if (!driverIsCurrentUser && booking.status == BookingStatus.PENDING) {
                         OutlinedButton(
                             onClick  = { viewModel.cancelBooking(bookingId) },
@@ -192,6 +237,8 @@ fun BookingDetailScreen(
     }
 }
 
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
 @Composable
 private fun InfoCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
@@ -200,9 +247,12 @@ private fun InfoCard(title: String, content: @Composable ColumnScope.() -> Unit)
         elevation = CardDefaults.cardElevation(2.dp)
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.labelSmall,
+            Text(
+                title,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold)
+                fontWeight = FontWeight.SemiBold
+            )
             Spacer(Modifier.height(10.dp))
             content()
         }
@@ -212,20 +262,21 @@ private fun InfoCard(title: String, content: @Composable ColumnScope.() -> Unit)
 @Composable
 private fun DetailRow(label: String, value: String, highlight: Boolean = false) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(label, style = MaterialTheme.typography.bodySmall,
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(0.4f))
+            modifier = Modifier.weight(0.4f)
+        )
         Text(
             value,
-            style  = if (highlight) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-            color  = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            style      = if (highlight) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+            color      = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             fontWeight = if (highlight) FontWeight.Bold else FontWeight.Normal,
-            modifier = Modifier.weight(0.6f)
+            modifier   = Modifier.weight(0.6f)
         )
     }
 }

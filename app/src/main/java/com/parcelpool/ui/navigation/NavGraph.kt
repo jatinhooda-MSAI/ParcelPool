@@ -10,6 +10,7 @@ import com.parcelpool.ui.auth.LoginScreen
 import com.parcelpool.ui.auth.RegisterScreen
 import com.parcelpool.ui.booking.BookingDetailScreen
 import com.parcelpool.ui.booking.BookPackageScreen
+import com.parcelpool.ui.chat.ChatScreen
 import com.parcelpool.ui.home.HomeScreen
 import com.parcelpool.ui.profile.ProfileScreen
 import com.parcelpool.ui.trip.PostTripScreen
@@ -38,7 +39,21 @@ sealed class Screen(val route: String) {
         fun createRoute(bookingId: String) = "booking_detail/$bookingId"
         const val ARG = "bookingId"
     }
+
+    // Phase 2 — Chat
+    // Route encodes the booking ID + both participant names for the top bar
+    object Chat : Screen("chat/{bookingId}/{otherName}/{otherRole}") {
+        fun createRoute(bookingId: String, otherName: String, otherRole: String) =
+            "chat/$bookingId/${otherName.encode()}/${otherRole.encode()}"
+        const val ARG_BOOKING  = "bookingId"
+        const val ARG_NAME     = "otherName"
+        const val ARG_ROLE     = "otherRole"
+    }
 }
+
+// URL-safe encoding for name strings that may contain spaces
+private fun String.encode() = java.net.URLEncoder.encode(this, "UTF-8")
+private fun String.decode() = java.net.URLDecoder.decode(this, "UTF-8")
 
 // ── Nav host ──────────────────────────────────────────────────────────────────
 
@@ -131,7 +146,7 @@ fun ParcelPoolNavHost(
         ) { backStack ->
             val tripId = backStack.arguments?.getString(Screen.BookPackage.ARG) ?: return@composable
             BookPackageScreen(
-                tripId  = tripId,
+                tripId   = tripId,
                 onBooked = { bookingId ->
                     navController.navigate(Screen.BookingDetail.createRoute(bookingId)) {
                         popUpTo(Screen.BookPackage.route) { inclusive = true }
@@ -151,7 +166,31 @@ fun ParcelPoolNavHost(
             BookingDetailScreen(
                 bookingId     = bookingId,
                 currentUserId = currentUserId,
-                onBack        = { navController.popBackStack() }
+                onBack        = { navController.popBackStack() },
+                onOpenChat    = { id, name, role ->
+                    navController.navigate(Screen.Chat.createRoute(id, name, role))
+                }
+            )
+        }
+
+        // ── Phase 2 — Chat ────────────────────────────────────────────────────
+
+        composable(
+            route     = Screen.Chat.route,
+            arguments = listOf(
+                navArgument(Screen.Chat.ARG_BOOKING) { type = NavType.StringType },
+                navArgument(Screen.Chat.ARG_NAME)    { type = NavType.StringType },
+                navArgument(Screen.Chat.ARG_ROLE)    { type = NavType.StringType }
+            )
+        ) { backStack ->
+            val bookingId = backStack.arguments?.getString(Screen.Chat.ARG_BOOKING) ?: return@composable
+            val otherName = (backStack.arguments?.getString(Screen.Chat.ARG_NAME) ?: "").decode()
+            val otherRole = (backStack.arguments?.getString(Screen.Chat.ARG_ROLE) ?: "").decode()
+            ChatScreen(
+                bookingId = bookingId,
+                otherName = otherName,
+                otherRole = otherRole,
+                onBack    = { navController.popBackStack() }
             )
         }
 

@@ -2,6 +2,7 @@ package com.parcelpool.di
 
 import com.parcelpool.data.repository.AuthRepository
 import com.parcelpool.data.repository.BookingRepository
+import com.parcelpool.data.repository.MessageRepository
 import com.parcelpool.data.repository.TripRepository
 import dagger.Module
 import dagger.Provides
@@ -28,4 +29,9 @@ object AppModule {
     @Singleton
     fun provideBookingRepository(client: SupabaseClient): BookingRepository =
         BookingRepository(client)
+
+    @Provides
+    @Singleton
+    fun provideMessageRepository(client: SupabaseClient): MessageRepository =
+        MessageRepository(client)
 }
