@@ -6,6 +6,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    // Phase 2 — FCM: uncomment after adding app/google-services.json
+    alias(libs.plugins.google.services)
 }
 
 // Load local.properties for secrets
@@ -116,4 +118,10 @@ dependencies {
 
     // DataStore
     implementation(libs.datastore.preferences)
+
+    // Phase 2 — Firebase Cloud Messaging
+    // Requires app/google-services.json from Firebase Console (see README)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
+    implementation(libs.firebase.analytics)
 }
