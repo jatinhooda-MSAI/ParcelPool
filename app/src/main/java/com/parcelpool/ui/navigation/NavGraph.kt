@@ -12,6 +12,7 @@ import com.parcelpool.ui.booking.BookingDetailScreen
 import com.parcelpool.ui.booking.BookPackageScreen
 import com.parcelpool.ui.chat.ChatScreen
 import com.parcelpool.ui.home.HomeScreen
+import com.parcelpool.ui.tracking.LiveTrackingScreen
 import com.parcelpool.ui.profile.ProfileScreen
 import com.parcelpool.ui.trip.PostTripScreen
 import com.parcelpool.ui.trip.TripDetailScreen
@@ -38,6 +39,12 @@ sealed class Screen(val route: String) {
     object BookingDetail : Screen("booking_detail/{bookingId}") {
         fun createRoute(bookingId: String) = "booking_detail/$bookingId"
         const val ARG = "bookingId"
+    }
+
+    // Phase 3 — Live Tracking
+    object LiveTracking : Screen("live_tracking/{tripId}/{isDriver}") {
+        fun createRoute(tripId: String, isDriver: Boolean) =
+            "live_tracking/$tripId/$isDriver"
     }
 
     // Phase 2 — Chat
@@ -169,7 +176,28 @@ fun ParcelPoolNavHost(
                 onBack        = { navController.popBackStack() },
                 onOpenChat    = { id, name, role ->
                     navController.navigate(Screen.Chat.createRoute(id, name, role))
+                },
+                onOpenTracking = { tripId, isDriver ->
+                    navController.navigate(Screen.LiveTracking.createRoute(tripId, isDriver))
                 }
+            )
+        }
+
+        // ── Phase 3 — Live Tracking ──────────────────────────────────────────
+
+        composable(
+            route     = Screen.LiveTracking.route,
+            arguments = listOf(
+                navArgument("tripId")   { type = NavType.StringType },
+                navArgument("isDriver") { type = NavType.BoolType }
+            )
+        ) { backStack ->
+            val tripId   = backStack.arguments?.getString("tripId") ?: return@composable
+            val isDriver = backStack.arguments?.getBoolean("isDriver") ?: false
+            LiveTrackingScreen(
+                tripId   = tripId,
+                isDriver = isDriver,
+                onBack   = { navController.popBackStack() }
             )
         }
 

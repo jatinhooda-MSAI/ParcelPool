@@ -26,6 +26,11 @@ data class Trip(
     @SerialName("status")           val status: TripStatus      = TripStatus.ACTIVE,
     @SerialName("created_at")       val createdAt: String       = "",
 
+    // Phase 3 — live driver location
+    @SerialName("driver_lat")       val driverLat: Double?      = null,
+    @SerialName("driver_lng")       val driverLng: Double?      = null,
+    @SerialName("driver_last_seen") val driverLastSeen: String? = null,
+
     // Joined fields (populated by views/RPCs, not stored directly)
     @SerialName("driver")           val driver: UserProfile?    = null,
     @SerialName("booking_count")    val bookingCount: Int       = 0

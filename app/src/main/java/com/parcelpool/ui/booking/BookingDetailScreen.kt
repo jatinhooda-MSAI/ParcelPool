@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,6 +28,7 @@ fun BookingDetailScreen(
     currentUserId: String,
     onBack: () -> Unit,
     onOpenChat: (bookingId: String, otherName: String, otherRole: String) -> Unit = { _, _, _ -> },
+    onOpenTracking: (tripId: String, isDriver: Boolean) -> Unit = { _, _ -> },
     viewModel: BookingViewModel = hiltViewModel()
 ) {
     val state by viewModel.detailState.collectAsState()
@@ -126,6 +128,30 @@ fun BookingDetailScreen(
                             Icon(Icons.Default.Chat, null)
                             Spacer(Modifier.width(8.dp))
                             Text("Chat with $otherName")
+                        }
+                    }
+
+                    // ── Phase 3 — Tracking buttons ───────────────────────────
+                    // Sender: "Track package" when status is PICKED_UP
+                    if (!driverIsCurrentUser && booking.status == BookingStatus.PICKED_UP) {
+                        Button(
+                            onClick  = { onOpenTracking(booking.tripId, false) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.LocationOn, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Track package")
+                        }
+                    }
+                    // Driver: "Share location" when status is PICKED_UP
+                    if (driverIsCurrentUser && booking.status == BookingStatus.PICKED_UP) {
+                        OutlinedButton(
+                            onClick  = { onOpenTracking(booking.tripId, true) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.LocationOn, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Share location")
                         }
                     }
 
