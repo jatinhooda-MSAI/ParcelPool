@@ -7,6 +7,7 @@ import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
+import java.time.Instant
 import javax.inject.Inject
 
 class TripRepository @Inject constructor(
@@ -79,5 +80,17 @@ class TripRepository @Inject constructor(
         supabase.postgrest["trips"].update({ set("status", status.name.lowercase()) }) {
             filter { eq("id", tripId) }
         }
+    }
+
+    // ── Phase 3 — driver location ────────────────────────────────────────────
+
+    suspend fun updateDriverLocation(tripId: String, lat: Double, lng: Double) {
+        supabase.postgrest["trips"].update(
+            mapOf(
+                "driver_lat" to lat,
+                "driver_lng" to lng,
+                "driver_last_seen" to Instant.now().toString()
+            )
+        ) { filter { eq("id", tripId) } }
     }
 }

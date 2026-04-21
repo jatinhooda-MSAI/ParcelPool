@@ -7,3 +7,6 @@ sdk.dir=/Users/YOUR_USERNAME/Library/Android/sdk
 # Supabase — find these in your Supabase project → Settings → API
 SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 SUPABASE_ANON_KEY=your-anon-public-key-here
+
+# Google Maps — Phase 3 live tracking
+MAPS_API_KEY=your_google_maps_api_key_here
